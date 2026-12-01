@@ -1,0 +1,11 @@
+.env
+credentials.json
+token_*.json
+briefing.db
+brave-profile/
+logs/
+.venv/
+.run.lock
+.serve.lock
+__pycache__/
+.claude

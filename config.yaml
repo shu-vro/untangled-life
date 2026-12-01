@@ -1,0 +1,57 @@
+timezone: Asia/Dhaka
+
+telegram:
+  chat_id: null      # set TELEGRAM_CHAT_ID in .env (kept out of git)
+
+sources:            # turn a source off with false
+  classroom: true
+  gmail: true
+  whatsapp: true
+  messenger: true
+  websites: true
+
+lookback_hours: 24
+
+schedule:
+  briefing_times: ["08:00", "20:00"]
+  catchup_hours: 12        # if the last briefing is older than this (computer was off), run at once
+  weekly: {day: sunday, time: "20:00"}
+
+important:
+  # Chats/senders whose name contains one of these words (whole word, any case) get instant pings.
+  # Change from Telegram with /addimportant WORD and /rmimportant WORD.
+  terms: [notice, ma, baba]
+  interval_minutes: 30
+
+deadlines:
+  calendar: true            # add Classroom due dates to your primary Google Calendar
+  remind_hours_before: 24
+  check_minutes: 60
+
+watch_interval_minutes: 60
+
+# Only used to seed the list on first run. After that, manage sites from Telegram:
+# /addsite URL   |   /addsite URL watch [CSS selector]   |   /rmsite URL   |   /sites
+websites: []
+
+google:
+  classroom_account: main   # token_<name>.json; use a different name if Classroom is on another Google account
+  gmail_account: main
+  calendar_account: main
+
+brave:
+  path: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+  profile_dir: brave-profile   # dedicated automation profile, relative to this folder
+  port: 9222
+
+whatsapp:
+  max_chats: 20
+
+messenger:
+  url: https://www.messenger.com/
+  max_chats: 20
+
+llm:
+  briefing_model: claude-sonnet-5-5   # "auto" = first model the server lists
+  qa_model: claude-sonnet-5-5
+  weekly_model: claude-opus-5-5
