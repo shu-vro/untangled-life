@@ -13,6 +13,7 @@ log = logging.getLogger("bot")
 HELP = """🤖 **What I can do**
 
 ⚡ /brief — run a briefing right now
+🍽 /meal — is tomorrow's meal token bought?
 
 🌐 **Websites**
 /sites — list them
@@ -39,6 +40,11 @@ def handle(cfg, text, events):
     if cmd == "/brief":
         events["brief"].set()
         return "⚡ *On it — briefing coming up…*"
+    if cmd == "/meal" or re.search(r"\b(meal|token|dining|lunch|dinner)\b", text, re.I):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from fetchers import dining
+        return dining.report(datetime.now(ZoneInfo(cfg["timezone"])).date())[1]
     if cmd == "/sites":
         rows = [f"{'👁' if s['watch'] else '▸'} {esc(s['url'])}" + (f"  `{s['selector']}`" if s["selector"] else "")
                 for s in db.sites()]
@@ -69,8 +75,24 @@ def handle(cfg, text, events):
 def ask(cfg, question):
     words = {w for w in re.findall(r"\w{3,}", question.lower())} - {"what", "did", "the", "about", "who", "when", "say", "said", "any", "and", "for", "was", "has", "have", "does", "from", "with", "this", "that", "there", "tell"}
     hits = db.search(" OR ".join(f'"{w}"' for w in words), 40) if words else []
-    recent = db.rows("select rowid, * from items order by seen_at desc limit 30")
-    return summarise.answer(cfg, question, hits or recent)
+    q = question.lower()
+    named = [src for src, keys in SOURCE_WORDS.items() if any(re.search(rf"\b{k}", q) for k in keys)]
+    for src in named:  # "any important emails?" → that source's latest items, even without keyword hits
+        hits += db.rows("select rowid, * from items where source=? order by seen_at desc limit 30", src)
+    if not hits:  # nothing matched: newest few from every source, so one busy source can't crowd out the rest
+        hits = db.rows("select rowid, * from (select *, rowid, row_number() over (partition by source order by seen_at desc) k"
+                       " from items) where k <= 10")
+    unique = {h["rowid"]: h for h in hits}
+    return summarise.answer(cfg, question, list(unique.values())[:80])
+
+
+SOURCE_WORDS = {
+    "Gmail": ["email", "e-mail", "mail", "gmail", "inbox"],
+    "Classroom": ["classroom", "teacher", "assignment", "coursework", "announcement", "deadline", "due"],
+    "WhatsApp": ["whatsapp", "wa "],
+    "Messenger": ["messenger", "facebook", "fb "],
+    "Websites": ["website", "site", "page", "notice board"],
+}
 
 
 def loop(cfg, events):

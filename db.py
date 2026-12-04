@@ -41,8 +41,9 @@ with db() as _c:
     _c.executescript(SCHEMA)
 
 
-def save(items):
-    """Insert new items; re-flag changed ones as unreported. Returns number new or changed."""
+def save(items, done=()):
+    """Insert new items; re-flag changed ones as unreported. Returns number new or changed.
+    `done` flags (e.g. "briefed") are set on these items: for history that is searchable but not news."""
     n = 0
     with db() as c:
         for it in items:
@@ -59,6 +60,9 @@ def save(items):
             else:
                 c.execute("insert into items(title, text, ts, link, due, meta, hash, source, uid, seen_at)"
                           " values (?,?,?,?,?,?,?,?,?,?)", vals + key + (time.time(),))
+            for f in done:
+                assert f in FLAGS
+                c.execute(f"update items set {f}=1 where source=? and uid=?", key)
             n += 1
     return n
 

@@ -83,9 +83,20 @@ Set the Brave path in `config.yaml → brave.path`. On Windows that is something
 .venv/bin/python main.py --once      # prints, then sends to Telegram
 ```
 
+## RUET meal token check
+At each time in `dining.check_times` (18:00 and 21:00 by default) the bot signs in to students.ruet.ac.bd. It reads the "Daily Meal Summary" table and pings you only if tomorrow's date has no row. It only reads the page and never touches Buy, Transfer or Recharge.
+
+Add your login to `.env`:
+```
+RUET_EMAIL=your-roll@student.ruet.ac.bd
+RUET_PASSWORD=...
+```
+Test it with `.venv/bin/python main.py --meal` (prints only), or send `/meal` in Telegram.
+
 ## Telegram commands
 ```
 /brief                                  run a briefing now
+/meal                                   is tomorrow's meal token bought?
 /sites                                  list websites
 /addsite URL                            report changes in the briefing
 /addsite URL watch [CSS selector]       instant alert (old vs new) when the page / that part changes

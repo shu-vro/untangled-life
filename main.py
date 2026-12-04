@@ -28,7 +28,7 @@ import summarise  # noqa: E402
 import telegram_send as tg  # noqa: E402
 from browser import Browser, LoginRequired  # noqa: E402
 from telegram_send import esc, quote  # noqa: E402
-from fetchers import classroom, gmail, messenger, websites, whatsapp  # noqa: E402
+from fetchers import classroom, dining, gmail, messenger, websites, whatsapp  # noqa: E402
 
 (BASE / "logs").mkdir(exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -59,13 +59,20 @@ def is_important(item):
     return any(re.search(rf"\b{re.escape(t)}s?\b", title, re.I) for t in bot.important_terms(cfg))
 
 
+def _wa_history(br):
+    """Store full messages of already-read chats for Q&A. Saves itself; adds nothing to the briefing."""
+    if cfg["whatsapp"].get("history_chats", 0):
+        log.info("whatsapp history: %d new messages", whatsapp.history(br, cfg["whatsapp"]))
+    return []
+
+
 def collect(names):
     """Run the given fetchers, store results. Returns (checked, failures). Never raises."""
     checked, failures, hours = [], [], cfg["lookback_hours"]
     calls = {
         "classroom": lambda br: classroom.fetch(cfg["google"] | {"account": cfg["google"]["classroom_account"]}, hours),
         "gmail": lambda br: gmail.fetch({"account": cfg["google"]["gmail_account"]}, hours),
-        "whatsapp": lambda br: whatsapp.fetch(br, cfg["whatsapp"]),
+        "whatsapp": lambda br: whatsapp.fetch(br, cfg["whatsapp"]) + _wa_history(br),
         "messenger": lambda br: messenger.fetch(br, cfg["messenger"]),
     }
     names = [n for n in names if cfg["sources"].get(n)]
@@ -166,16 +173,28 @@ def run_weekly():
     tg.send("📆 **Weekly review**\n\n" + summarise.weekly(cfg, items, upcoming), CHAT)
 
 
-def briefing_due(now):
-    last = db.get("last_run", 0)
-    if time.time() - last > cfg["schedule"]["catchup_hours"] * 3600:
-        return True  # computer was off / asleep through a slot
-    for hm in cfg["schedule"]["briefing_times"]:
+def run_dining():
+    bought, text = dining.report(datetime.now(TZ).date())
+    log.info("dining: tomorrow's token %s", "bought" if bought else "MISSING")
+    if not bought:
+        tg.send(text, CHAT)
+
+
+def slot_due(times, last, now):
+    """True if a HH:MM slot today has passed since `last` (epoch seconds)."""
+    for hm in times:
         h, m = map(int, hm.split(":"))
         slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
         if now >= slot and last < slot.timestamp():
             return True
     return False
+
+
+def briefing_due(now):
+    last = db.get("last_run", 0)
+    if time.time() - last > cfg["schedule"]["catchup_hours"] * 3600:
+        return True  # computer was off / asleep through a slot
+    return slot_due(cfg["schedule"]["briefing_times"], last, now)
 
 
 def every(name, minutes):
@@ -212,6 +231,9 @@ def serve():
             safely(run_watch)
         if every("deadlines", cfg["deadlines"]["check_minutes"]):
             safely(run_deadlines)
+        if cfg["dining"]["enabled"] and slot_due(cfg["dining"]["check_times"], db.get("job:dining", 0), now):
+            db.put("job:dining", time.time())
+            safely(run_dining)
         w = cfg["schedule"]["weekly"]
         if (now.strftime("%A").lower() == w["day"] and now.strftime("%H:%M") >= w["time"]
                 and db.get("weekly_last") != str(now.date())):
@@ -237,6 +259,7 @@ if __name__ == "__main__":
     g.add_argument("--dry-run", action="store_true")
     g.add_argument("--serve", action="store_true")
     g.add_argument("--weekly", action="store_true", help="send the weekly review now")
+    g.add_argument("--meal", action="store_true", help="print whether tomorrow's meal token is bought")
     g.add_argument("--google-login", nargs="?", const="main", metavar="ACCOUNT")
     a = ap.parse_args()
     seed()
@@ -248,5 +271,7 @@ if __name__ == "__main__":
         serve()
     elif a.weekly:
         run_weekly()
+    elif a.meal:
+        print(dining.report(datetime.now(TZ).date())[1])
     else:
         run_briefing(send=a.once)

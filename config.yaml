@@ -30,6 +30,10 @@ deadlines:
 
 watch_interval_minutes: 60
 
+dining:                     # RUET portal: ping me if tomorrow's meal token isn't bought yet
+  enabled: true
+  check_times: ["18:00", "21:00"]   # silent when bought; /meal in Telegram checks on demand
+
 # Only used to seed the list on first run. After that, manage sites from Telegram:
 # /addsite URL   |   /addsite URL watch [CSS selector]   |   /rmsite URL   |   /sites
 websites: []
@@ -46,6 +50,8 @@ brave:
 
 whatsapp:
   max_chats: 20
+  history_chats: 15     # read full messages of the top N already-read chats (for questions); 0 = off
+  history_scrolls: 4    # screens to scroll up per chat (~1-2 weeks in a busy group)
 
 messenger:
   url: https://www.messenger.com/
