@@ -1,4 +1,5 @@
 """Attach Playwright to a dedicated Brave profile over CDP. Read-only helpers only."""
+import json
 import os
 import random
 import subprocess
@@ -28,19 +29,33 @@ def _up(port):
 
 
 def ensure_brave(cfg):
+    """Start Brave if nothing answers on the port. Returns the process we started, or None if one was already up
+    (e.g. a visible Brave you opened to log in) — that one is left alone."""
     port = cfg["port"]
     if _up(port):
-        return
+        return None
     profile = (BASE / os.path.expanduser(cfg["profile_dir"])).resolve()
-    subprocess.Popen([cfg["path"], f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
-                      "--no-first-run", "--no-default-browser-check"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    args = [cfg["path"], f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
+            "--no-first-run", "--no-default-browser-check",
+            # less RAM/CPU: no sync, no background updates, no GPU process in headless
+            "--disable-background-networking", "--disable-sync", "--disable-component-update",
+            "--disable-features=Translate,MediaRouter,OptimizationHints", "--disable-gpu"]
+    if cfg.get("headless", True):
+        args += ["--headless=new", "--window-size=1400,1000"]
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     for _ in range(40):
         time.sleep(1)
         if _up(port):
             time.sleep(3)  # let the restored session settle
-            return
+            return proc
+    proc.kill()
     raise RuntimeError(f"Brave did not open debug port {port}")
+
+
+def _ua(port):
+    """Browser UA without the "Headless" marker, which WhatsApp/Messenger reject."""
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=2) as r:
+        return json.load(r)["User-Agent"].replace("HeadlessChrome", "Chrome")
 
 
 class Browser:
@@ -50,20 +65,35 @@ class Browser:
         self.cfg = cfg
 
     def __enter__(self):
-        ensure_brave(self.cfg)
-        self.pw = sync_playwright().start()
-        self.browser = self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{self.cfg['port']}")
-        self.ctx = self.browser.contexts[0]
+        self.proc, self.pw = ensure_brave(self.cfg), None
+        try:
+            self.ua = _ua(self.cfg["port"])
+            self.pw = sync_playwright().start()
+            self.browser = self.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{self.cfg['port']}")
+            self.ctx = self.browser.contexts[0]
+        except BaseException:
+            self.__exit__()  # half-started: stop playwright and close the Brave we launched, or every later start fails
+            raise
         return self
 
     def page(self, url):
         host = url.split("/")[2]
-        for p in self.ctx.pages:
-            if host in p.url:
-                return p  # keep the tab open between runs: no reloads, gentler on the site
+        mine = [p for p in self.ctx.pages if host in p.url]
+        for extra in mine[1:]:
+            extra.close()  # restored sessions pile up duplicate tabs, each a ~250 MB renderer
+        if mine:
+            return mine[0]  # keep the tab open between runs: no reloads, gentler on the site
         p = self.ctx.new_page()
+        self.ctx.new_cdp_session(p).send("Network.setUserAgentOverride", {"userAgent": self.ua})
         p.goto(url, wait_until="domcontentloaded", timeout=60000)
         return p
 
     def __exit__(self, *exc):
-        self.pw.stop()  # disconnects only; Brave and its tabs stay open
+        if self.pw:
+            self.pw.stop()
+        if self.proc:  # we started it, so close it; a Brave you opened yourself stays open
+            self.proc.terminate()
+            try:
+                self.proc.wait(15)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()

@@ -5,10 +5,19 @@
   <key>Label</key><string>com.untangled-life.briefing</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/shirshen/Documents/python/untangled-life/.venv/bin/python</string>
-    <string>main.py</string>
-    <string>--serve</string>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <!-- proxy lives as long as main.py: restarted if it dies, killed (whole process group) when main.py exits or the job stops -->
+    <string>(while :; do claude-openai-proxy; sleep 10; done) &gt;&gt; logs/proxy.log 2&gt;&amp;1 &amp; trap 'trap - EXIT INT TERM; kill 0' EXIT INT TERM; uv run main.py --serve &amp; wait $!</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- launchd sets none of these; the claude CLI needs USER to find its login in the Keychain -->
+    <key>HOME</key><string>/Users/shirshen</string>
+    <key>USER</key><string>shirshen</string>
+    <key>LOGNAME</key><string>shirshen</string>
+    <key>PATH</key><string>/Users/shirshen/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>WorkingDirectory</key><string>/Users/shirshen/Documents/python/untangled-life</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

@@ -7,6 +7,7 @@
 """
 import argparse
 import fcntl
+import os
 import logging
 import re
 import sys
@@ -20,6 +21,7 @@ import yaml
 from dotenv import load_dotenv
 
 BASE = Path(__file__).parent
+os.umask(0o077)  # db, logs, locks: readable by you only (they hold your messages)
 load_dotenv(BASE / ".env")
 
 import bot  # noqa: E402
@@ -39,6 +41,7 @@ log = logging.getLogger("main")
 
 cfg = yaml.safe_load((BASE / "config.yaml").read_text())
 TZ = ZoneInfo(cfg["timezone"])
+cfg["telegram"]["chat_id"] = os.environ.get("TELEGRAM_CHAT_ID") or cfg["telegram"].get("chat_id")
 CHAT = cfg["telegram"]["chat_id"]
 CHATS = ("whatsapp", "messenger")
 
@@ -112,7 +115,8 @@ def run_briefing(send=True):
         checked, failures = collect(["classroom", "gmail", "whatsapp", "messenger", "websites"])
         items = with_flags(db.pending("briefed"))
         text = summarise.briefing(cfg, items, checked, failures)
-        print(text)
+        if not send or sys.stdout.isatty():  # under launchd stdout is a log file: keep messages out of it
+            print(text)
         if send:
             tg.send(text, CHAT)
             db.mark(items, "briefed")

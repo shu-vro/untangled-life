@@ -9,3 +9,4 @@ logs/
 .serve.lock
 __pycache__/
 .claude
+about_me.md

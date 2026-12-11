@@ -1,8 +1,0 @@
-playwright
-openai
-google-api-python-client
-google-auth-oauthlib
-pyyaml
-python-dotenv
-requests
-beautifulsoup4

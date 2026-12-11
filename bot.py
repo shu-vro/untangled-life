@@ -72,27 +72,24 @@ def handle(cfg, text, events):
     return ask(cfg, text)
 
 
+RECENT_DAYS = 14
+
+
 def ask(cfg, question):
-    words = {w for w in re.findall(r"\w{3,}", question.lower())} - {"what", "did", "the", "about", "who", "when", "say", "said", "any", "and", "for", "was", "has", "have", "does", "from", "with", "this", "that", "there", "tell"}
-    hits = db.search(" OR ".join(f'"{w}"' for w in words), 40) if words else []
-    q = question.lower()
-    named = [src for src, keys in SOURCE_WORDS.items() if any(re.search(rf"\b{k}", q) for k in keys)]
-    for src in named:  # "any important emails?" → that source's latest items, even without keyword hits
-        hits += db.rows("select rowid, * from items where source=? order by seen_at desc limit 30", src)
-    if not hits:  # nothing matched: newest few from every source, so one busy source can't crowd out the rest
-        hits = db.rows("select rowid, * from (select *, rowid, row_number() over (partition by source order by seen_at desc) k"
-                       " from items) where k <= 10")
-    unique = {h["rowid"]: h for h in hits}
-    return summarise.answer(cfg, question, list(unique.values())[:80])
+    """Everything from the last RECENT_DAYS goes to the LLM, so it does the understanding ("CT" = class test,
+    "Sat" = tomorrow, Bangla). Keyword search only reaches further back."""
+    since = time.time() - RECENT_DAYS * 86400
+    # rowid order is insert order: new messages only append, so the prompt prefix stays cacheable
+    # ponytail: no size cap; ~700 items/15k tokens now, cap or trim old groups if it outgrows the context
+    recent = db.rows("select rowid, * from items where seen_at > ? order by rowid", since)
+    words = {w for w in re.findall(r"\w{3,}", question.lower())} - STOP
+    older = db.search(" OR ".join(f'"{w}"' for w in words), 30) if words else []
+    older = [r for r in older if r["seen_at"] <= since]
+    return summarise.answer(cfg, question, recent, older)
 
 
-SOURCE_WORDS = {
-    "Gmail": ["email", "e-mail", "mail", "gmail", "inbox"],
-    "Classroom": ["classroom", "teacher", "assignment", "coursework", "announcement", "deadline", "due"],
-    "WhatsApp": ["whatsapp", "wa "],
-    "Messenger": ["messenger", "facebook", "fb "],
-    "Websites": ["website", "site", "page", "notice board"],
-}
+STOP = {"what", "did", "the", "about", "who", "when", "say", "said", "any", "and", "for", "was", "has", "have",
+        "does", "from", "with", "this", "that", "there", "tell"}
 
 
 def loop(cfg, events):

@@ -47,6 +47,7 @@ brave:
   path: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
   profile_dir: brave-profile   # dedicated automation profile, relative to this folder
   port: 9222
+  headless: true      # false = visible window (needed once to log in to WhatsApp/Messenger)
 
 whatsapp:
   max_chats: 20

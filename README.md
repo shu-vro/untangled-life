@@ -14,7 +14,7 @@ It writes to exactly two places, both private to you:
 |---|---|
 | `main.py` | entry point: `--dry-run`, `--once`, `--serve`, `--weekly`, `--google-login` |
 | `config.yaml` | sources on/off, schedule, important keywords, Brave path, LLM models |
-| `.env` | `TELEGRAM_BOT_TOKEN`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `GOOGLE_CREDENTIALS` |
+| `.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `GOOGLE_CREDENTIALS` |
 | `db.py` | SQLite (`briefing.db`): seen items + full-text search, state, website list |
 | `browser.py` | starts Brave with the dedicated profile and attaches over CDP |
 | `fetchers/*.py` | one per source. Page selectors sit in the `SEL` dict at the top of each file |
@@ -27,7 +27,7 @@ It writes to exactly two places, both private to you:
 
 ### 1. Python
 ```sh
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+uv sync            # creates .venv from pyproject.toml + uv.lock (brew install uv)
 ```
 You don't need `playwright install`. It drives your own Brave.
 
@@ -36,7 +36,7 @@ This is already done: the bot is `@untangled_life_briefing_bot` and its token is
 
 To redo it, message @BotFather and send `/newbot`. Put the token in `.env` as `TELEGRAM_BOT_TOKEN=...`. Then press **Start** in a chat with the bot. A bot cannot message you until you have started it.
 
-The bot only answers chat id `config.yaml → telegram.chat_id`.
+Put your chat id in `.env` as `TELEGRAM_CHAT_ID=...`. The bot only answers that chat.
 
 ### 3. Google APIs (Classroom, Gmail, Calendar)
 This is already done in GCP project `untangled-life-516418`:
@@ -52,7 +52,7 @@ To redo it:
 
 Then sign in once (a browser opens):
 ```sh
-.venv/bin/python main.py --google-login            # saves token_main.json
+uv run main.py --google-login            # saves token_main.json
 ```
 If Classroom is on a different Google account (for example a school account):
 1. Add that account as a test user.
@@ -62,25 +62,25 @@ If Classroom is on a different Google account (for example a school account):
 > Testing-mode apps get refresh tokens that **expire after 7 days**. When that happens, the briefing says "please log in again to Google…". Re-run `--google-login`. To stop this, publish the app in **Audience → Publish app**. As the only user you can skip verification, but Google will show an "unverified app" warning on sign-in.
 
 ### 4. Brave with a dedicated profile
-`browser.py` starts Brave on its own when port 9222 isn't answering:
+`browser.py` starts Brave **headless** when port 9222 isn't answering, and closes it when the run is done. If a Brave is already open on that port (yours), it is used and left open.
 ```sh
 "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" --remote-debugging-port=9222 --user-data-dir="$PWD/brave-profile"
 ```
-The first time, run that command yourself. In that window:
+The first time (and when a login expires), run that command yourself to get a visible window. In that window:
 1. Open https://web.whatsapp.com and scan the QR code.
 2. Open https://www.messenger.com and log in.
 
-Leave both tabs open. The fetchers reuse open tabs instead of reloading them. Your main Brave profile is never touched.
+Then close it. The headless runs share this profile, so they stay logged in. Set `brave.headless: false` in `config.yaml` to watch runs in a window. Your main Brave profile is never touched.
 
 Set the Brave path in `config.yaml → brave.path`. On Windows that is something like `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`.
 
 ### 5. LLM
-`summarise.py` uses the OpenAI-compatible server in `.env` (`OPENAI_BASE_URL`). Set the models in `config.yaml → llm`. `auto` means the first model the server lists. If the LLM is down, the briefing still goes out as a raw list.
+`summarise.py` uses the OpenAI-compatible server in `.env` (`OPENAI_BASE_URL`). On macOS the launchd job starts `claude-openai-proxy` along with `main.py --serve` and stops it when `main.py` exits; point `OPENAI_BASE_URL` at it. Set the models in `config.yaml → llm`. `auto` means the first model the server lists. If the LLM is down, the briefing still goes out as a raw list.
 
 ### 6. Test
 ```sh
-.venv/bin/python main.py --dry-run   # prints the briefing; sends nothing, marks nothing as reported
-.venv/bin/python main.py --once      # prints, then sends to Telegram
+uv run main.py --dry-run   # prints the briefing; sends nothing, marks nothing as reported
+uv run main.py --once      # prints, then sends to Telegram
 ```
 
 ## RUET meal token check
@@ -91,7 +91,7 @@ Add your login to `.env`:
 RUET_EMAIL=your-roll@student.ruet.ac.bd
 RUET_PASSWORD=...
 ```
-Test it with `.venv/bin/python main.py --meal` (prints only), or send `/meal` in Telegram.
+Test it with `uv run main.py --meal` (prints only), or send `/meal` in Telegram.
 
 ## Telegram commands
 ```
@@ -129,14 +129,14 @@ sudo pmset repeat wakeorpoweron MTWRFSU 07:58:00
 ```
 
 ### Windows (Task Scheduler)
-Create a task that runs `.venv\Scripts\python.exe main.py --serve`, with "Start in" set to this folder.
+Create a task that runs `uv run main.py --serve`, with "Start in" set to this folder.
 - **Triggers:** *At log on*, plus *Daily 07:58*.
 - **Conditions:** tick **Wake the computer to run this task**. Also run `powercfg /waketimers` once to check wake timers are allowed.
 - **Settings:** "If the task is already running: Do not start a new instance". The app's own lock blocks double runs too.
 
 ### Linux (cron or systemd)
 ```
-@reboot cd /path/to/untangled-life && .venv/bin/python main.py --serve >> logs/cron.log 2>&1
+@reboot cd /path/to/untangled-life && uv run main.py --serve >> logs/cron.log 2>&1
 ```
 To wake from suspend: `sudo rtcwake -m no -t $(date -d 'tomorrow 07:58' +%s)`. Alternatively, use a systemd timer with `WakeSystem=true`.
 

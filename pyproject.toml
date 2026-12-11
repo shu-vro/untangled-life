@@ -1,0 +1,14 @@
+[project]
+name = "untangled-life"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "google-api-python-client>=2.203.0",
+    "google-auth-oauthlib>=1.5.0",
+    "openai>=3.63.0",
+    "playwright>=1.65.3",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "requests>=2.34.2",
+]
