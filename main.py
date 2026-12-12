@@ -10,6 +10,7 @@ import fcntl
 import os
 import logging
 import re
+import socket
 import sys
 import threading
 import time
@@ -215,6 +216,25 @@ def safely(fn, *a):
         log.exception("%s failed", fn.__name__)
 
 
+def online():
+    try:
+        socket.create_connection(("api.telegram.org", 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+def wait_until_online(slept):
+    """After sleep, Wi-Fi takes a while to come back: wait for it instead of failing every source."""
+    if slept:
+        time.sleep(30)
+    for _ in range(30):  # up to ~5 min, then run anyway and let the failures show
+        if online():
+            return
+        time.sleep(10)
+    log.warning("still offline, running anyway")
+
+
 def serve():
     me = open(BASE / ".serve.lock", "w")
     try:
@@ -224,7 +244,11 @@ def serve():
     events = {"brief": threading.Event()}
     threading.Thread(target=bot.loop, args=(cfg, events), daemon=True).start()
     log.info("serving")
+    tick = time.time()
     while True:
+        slept = time.time() - tick > 180
+        if slept or not online():
+            wait_until_online(slept)
         now = datetime.now(TZ)
         if events["brief"].is_set() or briefing_due(now):
             events["brief"].clear()
@@ -243,6 +267,7 @@ def serve():
                 and db.get("weekly_last") != str(now.date())):
             db.put("weekly_last", str(now.date()))
             safely(run_weekly)
+        tick = time.time()  # the wait below normally takes 60 s; much longer means the Mac slept through it
         for _ in range(60):  # wake early when /brief arrives
             if events["brief"].wait(1):
                 break
