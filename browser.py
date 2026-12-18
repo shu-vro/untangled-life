@@ -2,6 +2,7 @@
 import json
 import os
 import random
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -97,3 +98,14 @@ class Browser:
                 self.proc.wait(15)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+            _clean_clones()
+
+
+def _clean_clones():
+    """Each Brave start clones its app bundle into a temp folder, and Brave closed this way never deletes it:
+    132 piled up in a week. Delete them all, but only when no Brave at all is running, since a running one uses its clone."""
+    if subprocess.run(["pgrep", "-f", "Brave Browser"], capture_output=True).returncode == 0:
+        return  # some Brave still running (yours, or ours still exiting): the next run cleans up
+    tmp = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True).stdout.strip()
+    if tmp:
+        shutil.rmtree(Path(tmp).parent / "X" / "com.brave.Browser.code_sign_clone", ignore_errors=True)
