@@ -22,19 +22,20 @@ def _t(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+# num_retries: also retries socket timeouts, which flaky Wi-Fi turns into "Classroom failed" every few runs
 def fetch(cfg, lookback_hours):
     svc = gauth.service("classroom", "v1", cfg.get("account", "main"))
     now = datetime.now(timezone.utc)
     since = now - timedelta(hours=lookback_hours)
     items = []
     # ponytail: first page only (50 courses, 20 posts each) — enough for a student.
-    for c in svc.courses().list(courseStates=["ACTIVE"], pageSize=50).execute().get("courses", []):
+    for c in svc.courses().list(courseStates=["ACTIVE"], pageSize=50).execute(num_retries=3).get("courses", []):
         cid, name = c["id"], c["name"]
-        for a in svc.courses().announcements().list(courseId=cid, pageSize=20, orderBy="updateTime desc").execute().get("announcements", []):
+        for a in svc.courses().announcements().list(courseId=cid, pageSize=20, orderBy="updateTime desc").execute(num_retries=3).get("announcements", []):
             if _t(a["updateTime"]) >= since:
                 items.append({"source": "Classroom", "uid": "a" + a["id"], "title": f"{name}: announcement",
                               "text": a.get("text", ""), "ts": a["updateTime"], "link": a.get("alternateLink")})
-        for w in svc.courses().courseWork().list(courseId=cid, pageSize=20, orderBy="updateTime desc").execute().get("courseWork", []):
+        for w in svc.courses().courseWork().list(courseId=cid, pageSize=20, orderBy="updateTime desc").execute(num_retries=3).get("courseWork", []):
             due = _due(w)
             if _t(w["updateTime"]) >= since or (due and _t(due) > now):
                 items.append({"source": "Classroom", "uid": "w" + w["id"], "title": f"{name}: {w.get('title', '')}",
@@ -60,10 +61,10 @@ def sync_calendar(cfg):
                     "end": {"dateTime": due.isoformat()},
                     "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 24 * 60}]}}
             try:
-                svc.events().insert(calendarId="primary", body=body).execute()
+                svc.events().insert(calendarId="primary", body=body).execute(num_retries=3)
             except HttpError as e:
                 if e.resp.status != 409:
                     raise
-                svc.events().update(calendarId="primary", eventId=eid, body=body).execute()  # due date changed
+                svc.events().update(calendarId="primary", eventId=eid, body=body).execute(num_retries=3)  # due date changed
         db.mark([r], "calendared")
     return len(todo)

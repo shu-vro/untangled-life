@@ -83,7 +83,13 @@ class Browser:
         for extra in mine[1:]:
             extra.close()  # restored sessions pile up duplicate tabs, each a ~250 MB renderer
         if mine:
-            return mine[0]  # keep the tab open between runs: no reloads, gentler on the site
+            p = mine[0]  # keep the tab open between runs: no reloads, gentler on the site
+            if "Headless" not in p.evaluate("navigator.userAgent"):
+                return p
+            # tab restored by Brave at launch never got the override: WhatsApp shows "update Chrome" instead
+            self.ctx.new_cdp_session(p).send("Network.setUserAgentOverride", {"userAgent": self.ua})
+            p.goto(url, wait_until="domcontentloaded", timeout=60000)
+            return p
         p = self.ctx.new_page()
         self.ctx.new_cdp_session(p).send("Network.setUserAgentOverride", {"userAgent": self.ua})
         p.goto(url, wait_until="domcontentloaded", timeout=60000)
