@@ -3,6 +3,7 @@ credentials.json
 token_*.json
 briefing.db
 brave-profile/
+browser-profile/
 logs/
 .venv/
 .run.lock

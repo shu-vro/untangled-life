@@ -4,9 +4,9 @@
   python main.py --once           fetch, print, then send to Telegram
   python main.py --serve          long-running: schedule, catch-up, alerts, Telegram bot
   python main.py --google-login [account]
+  python main.py --browser-login  open a window to log in to WhatsApp / Messenger
 """
 import argparse
-import fcntl
 import os
 import logging
 import re
@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 
 BASE = Path(__file__).parent
 os.umask(0o077)  # db, logs, locks: readable by you only (they hold your messages)
-load_dotenv(BASE / ".env")
+load_dotenv(BASE / ".env", encoding="utf-8")
 
 import bot  # noqa: E402
 import db  # noqa: E402
@@ -35,16 +35,36 @@ from fetchers import classroom, dining, gmail, messenger, websites, whatsapp  # 
 
 (BASE / "logs").mkdir(exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                    handlers=[logging.FileHandler(BASE / "logs/briefing.log"), logging.StreamHandler()])
+                    handlers=[logging.FileHandler(BASE / "logs/briefing.log", encoding="utf-8"), logging.StreamHandler()])
 for noisy in ("httpx", "googleapiclient.discovery_cache"):
     logging.getLogger(noisy).setLevel(logging.WARNING)
 log = logging.getLogger("main")
 
-cfg = yaml.safe_load((BASE / "config.yaml").read_text())
+cfg = yaml.safe_load((BASE / "config.yaml").read_text(encoding="utf-8"))
 TZ = ZoneInfo(cfg["timezone"])
 cfg["telegram"]["chat_id"] = os.environ.get("TELEGRAM_CHAT_ID") or cfg["telegram"].get("chat_id")
 CHAT = cfg["telegram"]["chat_id"]
 CHATS = ("whatsapp", "messenger")
+
+
+if os.name == "nt":
+    import msvcrt
+
+    def flock(f, wait):
+        """Exclusive lock on an open file, released when it closes. wait=False raises OSError if it is taken."""
+        while True:
+            try:
+                return msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                if not wait:
+                    raise
+                time.sleep(1)
+else:
+    import fcntl
+
+    def flock(f, wait):
+        """Exclusive lock on an open file, released when it closes. wait=False raises OSError if it is taken."""
+        fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
 
 
 class lock:
@@ -52,7 +72,7 @@ class lock:
 
     def __enter__(self):
         self.f = open(BASE / ".run.lock", "w")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
+        flock(self.f, wait=True)
 
     def __exit__(self, *exc):
         self.f.close()
@@ -89,7 +109,7 @@ def collect(names):
                     failures += [f"website {b}" for b in bad]
                 else:
                     if n in CHATS and br is None:
-                        br = Browser(cfg["brave"]).__enter__()
+                        br = Browser(cfg["browser"]).__enter__()
                     items = calls[n](br)
                 new = db.save(items)
                 checked.append({"whatsapp": "WhatsApp", "gmail": "Gmail"}.get(n, n.capitalize()))
@@ -238,8 +258,8 @@ def wait_until_online(slept):
 def serve():
     me = open(BASE / ".serve.lock", "w")
     try:
-        fcntl.flock(me, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        flock(me, wait=False)
+    except OSError:
         sys.exit("already running")
     events = {"brief": threading.Event()}
     threading.Thread(target=bot.loop, args=(cfg, events), daemon=True).start()
@@ -273,6 +293,15 @@ def serve():
                 break
 
 
+def browser_login():
+    print("Waiting for any current run to finish…")
+    with lock(), Browser(cfg["browser"], headless=False) as br:
+        for name, url in (("whatsapp", whatsapp.URL), ("messenger", cfg["messenger"]["url"])):
+            if cfg["sources"].get(name):
+                br.page(url)
+        input("Log in on each tab, wait for your chats to appear, then press Enter here to save and close. ")
+
+
 def seed():
     if not db.get("seeded"):
         for s in cfg.get("websites") or []:
@@ -290,12 +319,15 @@ if __name__ == "__main__":
     g.add_argument("--weekly", action="store_true", help="send the weekly review now")
     g.add_argument("--meal", action="store_true", help="print whether tomorrow's meal token is bought")
     g.add_argument("--google-login", nargs="?", const="main", metavar="ACCOUNT")
+    g.add_argument("--browser-login", action="store_true", help="log in to WhatsApp / Messenger in a window")
     a = ap.parse_args()
     seed()
     if a.google_login:
         import gauth
         gauth.creds(a.google_login, interactive=True)
         print(f"Saved token_{a.google_login}.json")
+    elif a.browser_login:
+        browser_login()
     elif a.serve:
         serve()
     elif a.weekly:

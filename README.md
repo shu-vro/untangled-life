@@ -12,11 +12,11 @@ It writes to exactly two places, both private to you:
 
 | File | Purpose |
 |---|---|
-| `main.py` | entry point: `--dry-run`, `--once`, `--serve`, `--weekly`, `--google-login` |
-| `config.yaml` | sources on/off, schedule, important keywords, Brave path, LLM models |
+| `main.py` | entry point: `--dry-run`, `--once`, `--serve`, `--weekly`, `--google-login`, `--browser-login` |
+| `config.yaml` | sources on/off, schedule, important keywords, browser, LLM models |
 | `.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `GOOGLE_CREDENTIALS` |
 | `db.py` | SQLite (`briefing.db`): seen items + full-text search, state, website list |
-| `browser.py` | starts Brave with the dedicated profile and attaches over CDP |
+| `browser.py` | starts Playwright's Chromium with the dedicated profile |
 | `fetchers/*.py` | one per source. Page selectors sit in the `SEL` dict at the top of each file |
 | `summarise.py` | LLM prompts (briefing, Q&A, weekly review) |
 | `telegram_send.py` | Bot API send and polling |
@@ -28,8 +28,9 @@ It writes to exactly two places, both private to you:
 ### 1. Python
 ```sh
 uv sync            # creates .venv from pyproject.toml + uv.lock (brew install uv)
+uv run playwright install chromium --no-shell   # the browser; run again after upgrading playwright
+cp .env.example .env                            # then fill it in as you go
 ```
-You don't need `playwright install`. It drives your own Brave.
 
 ### 2. Telegram bot
 This is already done: the bot is `@untangled_life_briefing_bot` and its token is in `.env`.
@@ -61,18 +62,14 @@ If Classroom is on a different Google account (for example a school account):
 
 > Testing-mode apps get refresh tokens that **expire after 7 days**. When that happens, the briefing says "please log in again to Google…". Re-run `--google-login`. To stop this, publish the app in **Audience → Publish app**. As the only user you can skip verification, but Google will show an "unverified app" warning on sign-in.
 
-### 4. Brave with a dedicated profile
-`browser.py` starts Brave **headless** when port 9222 isn't answering, and closes it when the run is done. If a Brave is already open on that port (yours), it is used and left open.
+### 4. Browser
+Runs use Playwright's own Chromium, headless, with a dedicated profile in `browser-profile/`. Your everyday browser is never touched. Log in once, and again whenever a login expires:
 ```sh
-"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" --remote-debugging-port=9222 --user-data-dir="$PWD/brave-profile"
+uv run main.py --browser-login
 ```
-The first time (and when a login expires), run that command yourself to get a visible window. In that window:
-1. Open https://web.whatsapp.com and scan the QR code.
-2. Open https://www.messenger.com and log in.
+A window opens with WhatsApp (scan the QR code) and Messenger (log in). Wait for your chats to appear, then press Enter in the terminal. Scheduled runs wait until you do.
 
-Then close it. The headless runs share this profile, so they stay logged in. Set `brave.headless: false` in `config.yaml` to watch runs in a window. Your main Brave profile is never touched.
-
-Set the Brave path in `config.yaml → brave.path`. On Windows that is something like `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`.
+Set `browser.headless: false` in `config.yaml` to watch runs in a window.
 
 ### 5. LLM
 `summarise.py` uses the OpenAI-compatible server in `.env` (`OPENAI_BASE_URL`). On macOS the launchd job starts `claude-openai-proxy` along with `main.py --serve` and stops it when `main.py` exits; point `OPENAI_BASE_URL` at it. Set the models in `config.yaml → llm`. `auto` means the first model the server lists. If the LLM is down, the briefing still goes out as a raw list.

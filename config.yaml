@@ -43,11 +43,9 @@ google:
   gmail_account: main
   calendar_account: main
 
-brave:
-  path: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
-  profile_dir: brave-profile   # dedicated automation profile, relative to this folder
-  port: 9222
-  headless: true      # false = visible window (needed once to log in to WhatsApp/Messenger)
+browser:                    # Playwright's own Chromium; log in once with: main.py --browser-login
+  profile_dir: browser-profile   # dedicated automation profile, relative to this folder
+  headless: true      # false = watch runs in a visible window
 
 whatsapp:
   max_chats: 20

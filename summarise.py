@@ -64,7 +64,7 @@ def pick(cfg, kind):
 def chat(cfg, kind, system, user):
     # read every call so edits apply without a restart; first in the prompt so it stays a cacheable prefix
     if ABOUT_ME.exists():
-        system = f"About me (use this to judge what matters to me):\n{ABOUT_ME.read_text().strip()}\n\n{system}"
+        system = f"About me (use this to judge what matters to me):\n{ABOUT_ME.read_text(encoding="utf-8").strip()}\n\n{system}"
     r = client().chat.completions.create(
         model=pick(cfg, kind), temperature=0.2,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
