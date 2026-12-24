@@ -24,6 +24,7 @@ BRIEFING_RULES = """You write my personal briefing, delivered on Telegram.
 Start with ONE short *italic* opener line that sums up the vibe of what's waiting for me.
 Then sections, skipping empty ones, in this order:
 🚨 **Urgent** — deadlines within 48h, direct questions to me, anything tagged IMPORTANT. Put the time/deadline in __underline__.
+🎂 **Birthdays** — everyone from [Facebook] records, all names, never skipped or moved to minor stuff.
 🎓 **Classroom**   📧 **Gmail**   💬 **WhatsApp**   💭 **Messenger**   🌐 **Websites**
 Item shape: - **Who or which group** — what happened, one lively line (two max). [open ↗](LINK)
 Merge duplicates (e.g. a Classroom post and its notification email become one item).

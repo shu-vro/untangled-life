@@ -8,6 +8,7 @@ sources:            # turn a source off with false
   gmail: true
   whatsapp: true
   messenger: true
+  birthdays: true   # Facebook friends with a birthday today
   websites: true
 
 lookback_hours: 24

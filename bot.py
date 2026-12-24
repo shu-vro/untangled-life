@@ -14,6 +14,7 @@ HELP = """🤖 **What I can do**
 
 ⚡ /brief — run a briefing right now
 🍽 /meal — is tomorrow's meal token bought?
+🎂 /birthday — whose birthday is today?
 
 🌐 **Websites**
 /sites — list them
@@ -40,6 +41,9 @@ def handle(cfg, text, events):
     if cmd == "/brief":
         events["brief"].set()
         return "⚡ *On it — briefing coming up…*"
+    if cmd in ("/birthday", "/birthdays"):
+        events["birthday"].set()  # the main loop owns the browser
+        return "🎂 *Checking Facebook…*"
     if cmd == "/meal" or re.search(r"\b(meal|token|dining|lunch|dinner)\b", text, re.I):
         from datetime import datetime
         from zoneinfo import ZoneInfo

@@ -1,6 +1,6 @@
 # Untangled Life: daily briefing
 
-This system reads new items from Google Classroom, Gmail, WhatsApp Web, Messenger and the websites you choose. An LLM summarises them, and the briefing goes to your own Telegram chat.
+This system reads new items from Google Classroom, Gmail, WhatsApp Web, Messenger, Facebook birthdays and the websites you choose. An LLM summarises them, and the briefing goes to your own Telegram chat.
 
 **It is read-only.** It never sends, replies, reacts, marks as read, deletes or edits anything on those platforms. WhatsApp and Messenger are read **from the chat list only**. Opening a chat would mark it read, so it never opens one. That also means you see the last-message preview per chat, not the full thread.
 
@@ -12,7 +12,7 @@ It writes to exactly two places, both private to you:
 
 | File | Purpose |
 |---|---|
-| `main.py` | entry point: `--dry-run`, `--once`, `--serve`, `--weekly`, `--google-login`, `--browser-login` |
+| `main.py` | entry point: `--dry-run`, `--once`, `--serve`, `--weekly`, `--birthdays`, `--google-login`, `--browser-login` |
 | `config.yaml` | sources on/off, schedule, important keywords, browser, LLM models |
 | `.env` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `GOOGLE_CREDENTIALS` |
 | `db.py` | SQLite (`briefing.db`): seen items + full-text search, state, website list |
@@ -67,7 +67,7 @@ Runs use Playwright's own Chromium, headless, with a dedicated profile in `brows
 ```sh
 uv run main.py --browser-login
 ```
-A window opens with WhatsApp (scan the QR code) and Messenger (log in). Wait for your chats to appear, then press Enter in the terminal. Scheduled runs wait until you do.
+A window opens with WhatsApp (scan the QR code), Messenger and Facebook (log in to both; they are separate logins). Wait for your chats and birthdays to appear, then press Enter in the terminal. Scheduled runs wait until you do.
 
 Set `browser.headless: false` in `config.yaml` to watch runs in a window.
 
@@ -90,10 +90,16 @@ RUET_PASSWORD=...
 ```
 Test it with `uv run main.py --meal` (prints only), or send `/meal` in Telegram.
 
+## Facebook birthdays
+Each briefing opens facebook.com/events/birthdays and lists the friends whose birthday is today. A friend shows up once, in the first briefing of the day. It only reads the page and never posts a wish. Your Facebook account language must be English, because the section headings are matched by their text.
+
+Test it with `uv run main.py --birthdays` (prints only). Turn it off with `sources.birthdays: false` in `config.yaml`.
+
 ## Telegram commands
 ```
 /brief                                  run a briefing now
 /meal                                   is tomorrow's meal token bought?
+/birthday                               whose birthday is today on Facebook?
 /sites                                  list websites
 /addsite URL                            report changes in the briefing
 /addsite URL watch [CSS selector]       instant alert (old vs new) when the page / that part changes

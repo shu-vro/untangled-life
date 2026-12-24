@@ -4,7 +4,7 @@
   python main.py --once           fetch, print, then send to Telegram
   python main.py --serve          long-running: schedule, catch-up, alerts, Telegram bot
   python main.py --google-login [account]
-  python main.py --browser-login  open a window to log in to WhatsApp / Messenger
+  python main.py --browser-login  open a window to log in to WhatsApp / Messenger / Facebook
 """
 import argparse
 import os
@@ -31,7 +31,7 @@ import summarise  # noqa: E402
 import telegram_send as tg  # noqa: E402
 from browser import Browser, LoginRequired  # noqa: E402
 from telegram_send import esc, quote  # noqa: E402
-from fetchers import classroom, dining, gmail, messenger, websites, whatsapp  # noqa: E402
+from fetchers import birthdays, classroom, dining, gmail, messenger, websites, whatsapp  # noqa: E402
 
 (BASE / "logs").mkdir(exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -98,6 +98,7 @@ def collect(names):
         "gmail": lambda br: gmail.fetch({"account": cfg["google"]["gmail_account"]}, hours),
         "whatsapp": lambda br: whatsapp.fetch(br, cfg["whatsapp"]) + _wa_history(br),
         "messenger": lambda br: messenger.fetch(br, cfg["messenger"]),
+        "birthdays": birthdays.fetch,
     }
     names = [n for n in names if cfg["sources"].get(n)]
     br = None
@@ -108,7 +109,7 @@ def collect(names):
                     items, bad = websites.fetch(watch=False)  # watched sites belong to run_watch
                     failures += [f"website {b}" for b in bad]
                 else:
-                    if n in CHATS and br is None:
+                    if n in (*CHATS, "birthdays") and br is None:
                         br = Browser(cfg["browser"]).__enter__()
                     items = calls[n](br)
                 new = db.save(items)
@@ -133,7 +134,7 @@ def with_flags(rows):
 
 def run_briefing(send=True):
     with lock():
-        checked, failures = collect(["classroom", "gmail", "whatsapp", "messenger", "websites"])
+        checked, failures = collect(["classroom", "gmail", "whatsapp", "messenger", "birthdays", "websites"])
         items = with_flags(db.pending("briefed"))
         text = summarise.briefing(cfg, items, checked, failures)
         if not send or sys.stdout.isatty():  # under launchd stdout is a log file: keep messages out of it
@@ -205,6 +206,21 @@ def run_dining():
         tg.send(text, CHAT)
 
 
+def run_birthdays():
+    """Answer /birthday. Failures are sent too, so the command never ends in silence."""
+    try:
+        with lock(), Browser(cfg["browser"]) as br:
+            people = birthdays.fetch(br)
+        text = "🎂 **Birthdays today**\n" + "\n".join(f"- [{esc(p['title'])}]({p['link']})" for p in people) \
+            if people else "🎂 *No birthdays today.*"
+    except LoginRequired as e:
+        text = f"⚠️ Please log in again to {esc(e)}: `uv run main.py --browser-login`"
+    except Exception as e:
+        log.exception("birthdays failed")
+        text = f"😵 Sorry, the birthday check failed: `{type(e).__name__}`"
+    tg.send(text, CHAT)
+
+
 def slot_due(times, last, now):
     """True if a HH:MM slot today has passed since `last` (epoch seconds)."""
     for hm in times:
@@ -261,7 +277,7 @@ def serve():
         flock(me, wait=False)
     except OSError:
         sys.exit("already running")
-    events = {"brief": threading.Event()}
+    events = {"brief": threading.Event(), "birthday": threading.Event()}
     threading.Thread(target=bot.loop, args=(cfg, events), daemon=True).start()
     log.info("serving")
     tick = time.time()
@@ -270,6 +286,9 @@ def serve():
         if slept or not online():
             wait_until_online(slept)
         now = datetime.now(TZ)
+        if events["birthday"].is_set():
+            events["birthday"].clear()
+            safely(run_birthdays)
         if events["brief"].is_set() or briefing_due(now):
             events["brief"].clear()
             safely(run_briefing)
@@ -288,18 +307,20 @@ def serve():
             db.put("weekly_last", str(now.date()))
             safely(run_weekly)
         tick = time.time()  # the wait below normally takes 60 s; much longer means the Mac slept through it
-        for _ in range(60):  # wake early when /brief arrives
-            if events["brief"].wait(1):
+        for _ in range(60):  # wake early when /brief or /birthday arrives
+            if any(e.is_set() for e in events.values()):
                 break
+            time.sleep(1)
 
 
 def browser_login():
     print("Waiting for any current run to finish…")
     with lock(), Browser(cfg["browser"], headless=False) as br:
-        for name, url in (("whatsapp", whatsapp.URL), ("messenger", cfg["messenger"]["url"])):
+        for name, url in (("whatsapp", whatsapp.URL), ("messenger", cfg["messenger"]["url"]),
+                          ("birthdays", birthdays.URL)):
             if cfg["sources"].get(name):
                 br.page(url)
-        input("Log in on each tab, wait for your chats to appear, then press Enter here to save and close. ")
+        input("Log in on each tab, wait for your chats and birthdays to appear, then press Enter here to save and close. ")
 
 
 def seed():
@@ -318,8 +339,9 @@ if __name__ == "__main__":
     g.add_argument("--serve", action="store_true")
     g.add_argument("--weekly", action="store_true", help="send the weekly review now")
     g.add_argument("--meal", action="store_true", help="print whether tomorrow's meal token is bought")
+    g.add_argument("--birthdays", action="store_true", help="print whose birthday is today on Facebook")
     g.add_argument("--google-login", nargs="?", const="main", metavar="ACCOUNT")
-    g.add_argument("--browser-login", action="store_true", help="log in to WhatsApp / Messenger in a window")
+    g.add_argument("--browser-login", action="store_true", help="log in to WhatsApp / Messenger / Facebook in a window")
     a = ap.parse_args()
     seed()
     if a.google_login:
@@ -334,5 +356,11 @@ if __name__ == "__main__":
         run_weekly()
     elif a.meal:
         print(dining.report(datetime.now(TZ).date())[1])
+    elif a.birthdays:
+        try:
+            with lock(), Browser(cfg["browser"]) as br:
+                print("\n".join(f"{i['title']}  {i['link']}" for i in birthdays.fetch(br)) or "No birthdays today.")
+        except LoginRequired as e:
+            sys.exit(f"Not logged in to {e}. Run: uv run main.py --browser-login")
     else:
         run_briefing(send=a.once)
